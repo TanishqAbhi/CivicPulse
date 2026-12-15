@@ -1,4 +1,9 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "/api/v1";
+
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || "/api/v1"
+).replace(/\/+$/, "");
+
+let csrfToken = "";
 
 export class ApiError extends Error {
   constructor(message, status, data = null) {
@@ -11,36 +16,45 @@ export class ApiError extends Error {
 
 export function getCookie(name) {
   const cookies = document.cookie ? document.cookie.split(";") : [];
+
   for (const raw of cookies) {
     const trimmed = raw.trim();
+
     if (trimmed.startsWith(`${name}=`)) {
       return decodeURIComponent(trimmed.slice(name.length + 1));
     }
   }
+
   return "";
 }
 
 export function buildQueryString(params = {}) {
   const search = new URLSearchParams();
+
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") {
       search.append(key, String(value));
     }
   });
+
   const qs = search.toString();
   return qs ? `?${qs}` : "";
 }
 
 export async function ensureCsrfToken() {
-  let token = getCookie("csrftoken");
-  if (!token) {
-    await fetch(`${API_BASE_URL}/auth/csrf/`, {
-      method: "GET",
-      credentials: "include",
-    });
-    token = getCookie("csrftoken");
+  const response = await fetch(`${API_BASE_URL}/auth/csrf/`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  const data = await response.json().catch(() => null);
+
+  if (!response.ok || !data?.csrfToken) {
+    throw new ApiError("Unable to obtain CSRF token", response.status, data);
   }
-  return token;
+
+  csrfToken = data.csrfToken;
+  return csrfToken;
 }
 
 export async function apiRequest(endpoint, options = {}) {
@@ -53,10 +67,11 @@ export async function apiRequest(endpoint, options = {}) {
   }
 
   if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    const csrfToken = await ensureCsrfToken();
-    if (csrfToken) {
-      headers["X-CSRFToken"] = csrfToken;
+    if (!csrfToken) {
+      await ensureCsrfToken();
     }
+
+    headers["X-CSRFToken"] = csrfToken;
   }
 
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
@@ -79,6 +94,7 @@ export async function apiRequest(endpoint, options = {}) {
         ? Object.values(data.errors).flat().join(" ")
         : null) ||
       `Request failed with status ${response.status}`;
+
     throw new ApiError(message, response.status, data);
   }
 

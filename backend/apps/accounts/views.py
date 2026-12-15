@@ -7,6 +7,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
+from django.middleware.csrf import get_token
 
 from apps.accounts.models import User
 from apps.accounts.serializers import (
@@ -34,14 +35,17 @@ ACTIVE_WORKLOAD_STATUSES = [
 
 
 class CsrfCookieView(APIView):
-    """Issue a CSRF cookie so the SPA can perform state-changing Fetch calls."""
+    """Issue a CSRF cookie and return its token to the SPA."""
 
     permission_classes = [AllowAny]
 
     @method_decorator(ensure_csrf_cookie)
     def get(self, request):
-        return Response({"detail": "CSRF cookie set."})
-
+        token = get_token(request)
+        return Response({
+            "detail": "CSRF cookie set.",
+            "csrfToken": token,
+        })
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
